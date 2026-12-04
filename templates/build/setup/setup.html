@@ -138,7 +138,7 @@ base-derk.html); Outfit appears once, on the bundle name, as on the bundle page.
 
    .elsa-setup .setup-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
    .elsa-setup .setup-tag { display: inline-flex; align-items: center; gap: 2px; background: var(--setup-tint); color: var(--setup-teal-deep); border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 0.88rem; font-weight: 600; }
-   .elsa-setup .setup-tag-remove { color: inherit; display: inline-flex; padding: 2px 4px; border-radius: 999px; font-size: 1rem; line-height: 1; }
+   .elsa-setup .setup-tag-remove { color: inherit; background: transparent; border: 0; display: inline-flex; padding: 2px 4px; border-radius: 999px; font-size: 1rem; line-height: 1; }
    .elsa-setup .setup-tag-remove:hover { background: #cde6e6; color: var(--setup-missing); }
 
    .elsa-setup .setup-collections { display: grid; gap: 8px; }
@@ -477,15 +477,30 @@ base-derk.html); Outfit appears once, on the bundle name, as on the bundle page.
    });
 
    // -- removing a target ---------------------------------------------------------------------
-   root.addEventListener('click', function (e) {
-      var remove = e.target.closest('[data-setup-remove]');
-      if (!remove) return;
+   root.addEventListener('submit', function (e) {
+      var form = e.target.closest('form[data-setup-remove]');
+      if (!form) return;
       e.preventDefault();
-      var step = remove.closest('.setup-panel').getAttribute('data-step');
-      remove.setAttribute('aria-disabled', 'true');
-      fetch(remove.href, { credentials: 'same-origin', redirect: 'manual' })
-         .then(function () { return refresh(step); })
-         .catch(function () { remove.removeAttribute('aria-disabled'); });
+      var step = form.closest('.setup-panel').getAttribute('data-step');
+      var button = form.querySelector('button[type="submit"]');
+      clearErrors(form);
+      button.disabled = true;
+      fetch(form.action, {
+         method: 'POST',
+         body: new FormData(form),
+         credentials: 'same-origin',
+         redirect: 'manual'
+      })
+         .then(function (response) {
+            if (!response.ok && response.type !== 'opaqueredirect') {
+               throw new Error('Target removal failed');
+            }
+            return refresh(step);
+         })
+         .catch(function () {
+            showErrors(form, { __all__: ['ELSA could not confirm the target was removed. Reload the page and check the target list.'] });
+         })
+         .finally(function () { button.disabled = false; });
    });
 
    // -- NetCDF upload ---------------------------------------------------------------------------

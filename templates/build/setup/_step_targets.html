@@ -16,7 +16,13 @@
    {% if targets %}
    <ul class="setup-tags" aria-label="Targets in this bundle">
       {% for target in targets %}
-      <li class="setup-tag">{{ target.name }}<a href="{% url 'build:delete_target' bundle.pk target.pk %}?next=bundle" class="setup-tag-remove" data-setup-remove aria-label="Remove {{ target.name }}" title="Remove"><i class="bi bi-x" aria-hidden="true"></i></a></li>
+      <li class="setup-tag">
+         {{ target.name }}
+         <form method="post" action="{% url 'build:delete_target' bundle.pk target.pk %}" data-setup-remove>
+            {% csrf_token %}
+            <button type="submit" class="setup-tag-remove" aria-label="Remove {{ target.name }}" title="Remove"><i class="bi bi-x" aria-hidden="true"></i></button>
+         </form>
+      </li>
       {% endfor %}
    </ul>
    {% endif %}

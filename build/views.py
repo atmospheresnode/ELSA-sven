@@ -3177,7 +3177,8 @@ def bundle_delete(request, pk_bundle):
         print('unauthorized user attempting to access a restricted area.')
         return redirect('main:restricted_access')
 
-
+@login_required
+@require_POST
 def bundle_delete_new(request, pk_bundle):
     bundle = Bundle.objects.get(pk=pk_bundle)
 
@@ -4841,56 +4842,48 @@ def document_file(request, pk_bundle, pk_product_document):
     return response
 
 
+@login_required
+@require_POST
 def delete_product_document(request, pk_bundle, pk_product_document):
     print('\n\n')
     print('-------------------------------------------------------------------------')
     print('\n\n------------------ Delete Product_Document with ELSA -------------------')
     print('------------------------------ DEBUGGER ---------------------------------')
     # Get bundle
-    bundle = Bundle.objects.get(pk=pk_bundle)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    product_document = get_object_or_404(Product_Document, pk=pk_product_document, bundle=bundle)
+    product_bundle = Product_Bundle.objects.get(bundle=bundle)
+    product_collections_list = Product_Collection.objects.filter(bundle=bundle)
 
-    # Secure ELSA by seeing if the user logged in is the same user associated with the Bundle
-    if request.user == bundle.user:
-        print('authorized user')
+    # Grab the XML file path BEFORE deleting the record
+    try:
+        xml_path = product_document.label()
+        print('XML path to delete: {}'.format(xml_path))
+    except Exception as e:
+        xml_path = None
+        print('Could not get label path: {}'.format(e))
 
-        product_document = Product_Document.objects.get(pk=pk_product_document)
-        product_bundle = Product_Bundle.objects.get(bundle=bundle)
-        product_collections_list = Product_Collection.objects.filter(bundle=bundle)
+    remove_from_label(product_document, product_bundle, product_collections_list)
 
-        # Grab the XML file path BEFORE deleting the record
-        try:
-            xml_path = product_document.label()
-            print('XML path to delete: {}'.format(xml_path))
-        except Exception as e:
-            xml_path = None
-            print('Could not get label path: {}'.format(e))
+    # Delete the XML file from disk
+    if xml_path:
+        if os.path.exists(xml_path):
+            os.remove(xml_path)
+            print('Deleted XML file: {}'.format(xml_path))
+        else:
+            print('XML file not found at path: {}'.format(xml_path))
 
-        remove_from_label(product_document, product_bundle, product_collections_list)
+    # Remove the document's file too, while the record still has its path.
+    document_files.remove(product_document)
 
-        # Delete the XML file from disk
-        if xml_path:
-            if os.path.exists(xml_path):
-                os.remove(xml_path)
-                print('Deleted XML file: {}'.format(xml_path))
-            else:
-                print('XML file not found at path: {}'.format(xml_path))
+    # Delete the product_document from the database
+    product_document.delete()
 
-        # Remove the document's file too, while the record still has its path.
-        document_files.remove(product_document)
+    # Rewrite the inventory after the delete so it stops listing this product.
+    for product_collection in product_collections_list:
+        product_collection.build_inventory()
 
-        # Delete the product_document from the database
-        product_document.delete()
-
-        # Rewrite the inventory after the delete so it stops listing this product.
-        for product_collection in product_collections_list:
-            product_collection.build_inventory()
-
-        return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/')
-
-    # Secure: Current user is not the user associated with the bundle
-    else:
-        print('unauthorized user attempting to access a restricted area.')
-        return redirect('main:restricted_access')
+    return redirect('build:bundle', pk_bundle=bundle.pk)
 
 
 def product_observational(request, pk_bundle, pk_product_observational):
@@ -5283,9 +5276,13 @@ def instruments(request):
     return render(request, 'context/repository/instruments.html', context_dict)
 
 # delete functions for context products
+@login_required
+@require_POST
 def delete_target(request, pk_bundle, pk_target):
-    bundle = Bundle.objects.get(pk=pk_bundle)
-    target = Target.objects.get(pk=pk_target)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    target = get_object_or_404(bundle.targets.all(), pk=pk_target)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
+    # target = Target.objects.get(pk=pk_target)
 
     product_bundle = Product_Bundle.objects.get(bundle=bundle)
     product_collections_list = bundle_label_targets(bundle)
@@ -5297,10 +5294,11 @@ def delete_target(request, pk_bundle, pk_target):
     # target.delete()
 
     # I'm not convinced this does what I want it to do
-    return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/')
+    # return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/')
     # return HttpResponseRedirect('/build/' + pk_bundle + '/')
     # return HttpResponseRedirect('/elsa/build/' + pk_bundle)
     # return redirect('../../bundle/')
+    return redirect('build:bundle', pk_bundle=bundle.pk)
 
 def delete_modification_history(request, pk_bundle, pk_modification_history):
     bundle = Bundle.objects.get(pk=pk_bundle)
@@ -5506,9 +5504,13 @@ def delete_modification_history(request, pk_bundle, pk_modification_history):
         print('unauthorized user attempting to access a restricted area.')
         return redirect('main:restricted_access')
 
+@login_required
+@require_POST
 def delete_instrument(request, pk_bundle, pk_instrument):
-    bundle = Bundle.objects.get(pk=pk_bundle)
-    instrument = Instrument.objects.get(pk=pk_instrument)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    instrument = get_object_or_404(bundle.instruments.all(), pk=pk_instrument)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
+    # instrument = Instrument.objects.get(pk=pk_instrument)
 
     instrument_host = instrument.instrument_hosts.first()
     investigation = instrument.investigations.first()
@@ -5538,9 +5540,13 @@ def delete_instrument(request, pk_bundle, pk_instrument):
         return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/contextsearch/')
     # return redirect('../../bundle/')
 
+@login_required
+@require_POST
 def delete_instrument_host(request, pk_bundle, pk_instrument_host):
-    bundle = Bundle.objects.get(pk=pk_bundle)
-    instrument_host = Instrument_Host.objects.get(pk=pk_instrument_host)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    instrument_host = get_object_or_404(bundle.instrument_hosts.all(), pk=pk_instrument_host)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
+    # instrument_host = Instrument_Host.objects.get(pk=pk_instrument_host)
 
     # instruments = instrument_host.instruments.all()
     investigation = instrument_host.investigations.first()
@@ -5570,9 +5576,13 @@ def delete_instrument_host(request, pk_bundle, pk_instrument_host):
         # return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/contextsearch/investigation/' + str(investigation.pk) + '/instrument_host_or_facility/')
         return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/contextsearch/investigation/' + str(investigation.pk) + '/instrument_host_or_facility/')
 
+@login_required
+@require_POST
 def delete_facility(request, pk_bundle, pk_facility):
-    bundle = Bundle.objects.get(pk=pk_bundle)
-    facility = Facility.objects.get(pk=pk_facility)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    facility = get_object_or_404(bundle.facilities.all(), pk=pk_facility)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
+    # facility = Facility.objects.get(pk=pk_facility)
 
     # instruments = instrument_host.instruments.all()
     investigation = facility.investigations.first()
@@ -5600,9 +5610,13 @@ def delete_facility(request, pk_bundle, pk_facility):
     else:
         return HttpResponseRedirect('/elsa/build/' + pk_bundle + '/contextsearch/')
 
+@login_required
+@require_POST
 def delete_investigation(request, pk_bundle, pk_investigation):
-    bundle = Bundle.objects.get(pk=pk_bundle)
-    investigation = Investigation.objects.get(pk=pk_investigation)
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    investigation = get_object_or_404(bundle.investigations.all(), pk=pk_investigation)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
+    # investigation = Investigation.objects.get(pk=pk_investigation)
 
     product_bundle = Product_Bundle.objects.get(bundle=bundle)
     product_collections_list = bundle_label_targets(bundle)
@@ -6194,73 +6208,69 @@ def _process_single_netcdf(bundle, nc_path, collection_directory, NS, allowed_va
 
 
 @login_required
+@require_POST
 def delete_collection(request, pk_bundle, pk_collection):
     print('\n\n')
     print('-------------------------------------------------------------------------')
     print('\n\n------------------ Delete Collection with ELSA -------------------')
     print('------------------------------ DEBUGGER ---------------------------------')
-    
-    bundle = Bundle.objects.get(pk=pk_bundle)
 
-    if request.user == bundle.user:
-        print('authorized user')
+    bundle = get_object_or_404(Bundle, pk=pk_bundle, user=request.user)
+    collection_to_delete = get_object_or_404(AdditionalCollections, pk=pk_collection, bundle=bundle)
+    # bundle = Bundle.objects.get(pk=pk_bundle)
 
-        collection_to_delete = get_object_or_404(AdditionalCollections, pk=pk_collection)
+    print('authorized user')
+    # Grab the XML file path BEFORE deleting the record
+    try:
+        xml_path = collection_to_delete.label()
+        print('XML path to delete: {}'.format(xml_path))
+    except Exception as e:
+        xml_path = None
+        print('Could not get label path: {}'.format(e))
 
-        # Grab the XML file path BEFORE deleting the record
-        try:
-            xml_path = collection_to_delete.label()
-            print('XML path to delete: {}'.format(xml_path))
-        except Exception as e:
-            xml_path = None
-            print('Could not get label path: {}'.format(e))
+    # Grab the archive directory path BEFORE deleting the record
+    # Structure: ARCHIVE_DIR / username / bundle.directory() / collection_name /
+    try:
+        archive_dir = os.path.join(
+            settings.ARCHIVE_DIR,
+            bundle.user.username,
+            bundle.directory(),
+            collection_to_delete.collection_name
+        )
+        print('Archive directory to delete: {}'.format(archive_dir))
+    except Exception as e:
+        archive_dir = None
+        print('Could not get archive directory path: {}'.format(e))
 
-        # Grab the archive directory path BEFORE deleting the record
-        # Structure: ARCHIVE_DIR / username / bundle.directory() / collection_name /
-        try:
-            archive_dir = os.path.join(
-                settings.ARCHIVE_DIR,
-                bundle.user.username,
-                bundle.directory(),
-                collection_to_delete.collection_name
-            )
-            print('Archive directory to delete: {}'.format(archive_dir))
-        except Exception as e:
-            archive_dir = None
-            print('Could not get archive directory path: {}'.format(e))
+    # Remove from label
+    try:
+        product_bundle = Product_Bundle.objects.get(bundle=bundle)
+        product_collections_list = Product_Collection.objects.filter(bundle=bundle).exclude(collection='Data')
+        remove_from_label(collection_to_delete, product_bundle, product_collections_list)
+    except Exception as e:
+        print('Note: Could not remove from label or not applicable. Error: {}'.format(e))
 
-        # Remove from label
-        try:
-            product_bundle = Product_Bundle.objects.get(bundle=bundle)
-            product_collections_list = Product_Collection.objects.filter(bundle=bundle).exclude(collection='Data')
-            remove_from_label(collection_to_delete, product_bundle, product_collections_list)
-        except Exception as e:
-            print('Note: Could not remove from label or not applicable. Error: {}'.format(e))
+    # Delete the XML file from disk
+    if xml_path:
+        if os.path.exists(xml_path):
+            os.remove(xml_path)
+            print('Deleted XML file: {}'.format(xml_path))
+        else:
+            print('XML file not found at path: {}'.format(xml_path))
 
-        # Delete the XML file from disk
-        if xml_path:
-            if os.path.exists(xml_path):
-                os.remove(xml_path)
-                print('Deleted XML file: {}'.format(xml_path))
-            else:
-                print('XML file not found at path: {}'.format(xml_path))
+    # Delete the archive directory and all its contents
+    if archive_dir:
+        if os.path.exists(archive_dir):
+            shutil.rmtree(archive_dir)
+            print('Deleted archive directory: {}'.format(archive_dir))
+        else:
+            print('Archive directory not found at path: {}'.format(archive_dir))
 
-        # Delete the archive directory and all its contents
-        if archive_dir:
-            if os.path.exists(archive_dir):
-                shutil.rmtree(archive_dir)
-                print('Deleted archive directory: {}'.format(archive_dir))
-            else:
-                print('Archive directory not found at path: {}'.format(archive_dir))
+    # Delete the collection from the database
+    collection_to_delete.delete()
 
-        # Delete the collection from the database
-        collection_to_delete.delete()
+    return redirect('build:bundle', pk_bundle=bundle.pk)
 
-        return HttpResponseRedirect('/elsa/build/' + str(pk_bundle) + '/')
-
-    else:
-        print('unauthorized user attempting to access a restricted area.')
-        return redirect('main:restricted_access')
 
 
 @login_required

@@ -77,13 +77,16 @@ Add Context: Host Products
                     {% for ih in bundle_instrument_host_set %}
                         <div class="col-sm-6 col-md-4 mb-4">
                             <div class="card">
-                                <a href="{% url 'build:context_search_instrument' bundle.pk ih.investigations.first.pk ih.pk %}" class="text-decoration-none">
-                                    <div class="card-body text-center">
+                                <div class="card-body text-center">
+                                    <a href="{% url 'build:context_search_instrument' bundle.pk ih.investigations.first.pk ih.pk %}" class="text-decoration-none">
                                         <h4 class="card-title">{{ ih.name }}</h4>
                                         <p class="card-text">{{ ih.lid }}</p>
-                                        <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument_host' bundle.pk ih.pk %}" style="margin-top: 15px;">Remove</a>
-                                    </div>
-                                </a>
+                                    </a>
+                                    <form method="post" action="{% url 'build:delete_instrument_host' bundle.pk ih.pk %}" style="margin-top: 15px;">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-danger">Remove</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                     {% endfor %}
@@ -100,17 +103,26 @@ Add Context: Host Products
                     {% for fac in bundle_facility_set %}
                         <div class="col-sm-6 col-md-4 mb-4">
                             <div class="card">
-                                {% if facility.type_of == "Laboratory" %}
-                                <a href="{% url 'build:context_search_facility_instrument' bundle.pk fac.investigations.first.pk fac.pk %}" class="text-decoration-none">
-                                {% else %}
-                                <a href="{% url 'build:context_search_telescope' bundle.pk fac.investigations.first.pk fac.pk %}" class="text-decoration-none">
-                                {% endif %}
-                                    <div class="card-body text-center">
+                                {% with fac_investigation=fac.investigations.first %}
+                                <div class="card-body text-center">
+                                    {% if fac_investigation %}
+                                        {% if facility.type_of == "Laboratory" %}
+                                    <a href="{% url 'build:context_search_facility_instrument' bundle.pk fac_investigation.pk fac.pk %}" class="text-decoration-none">
+                                        {% else %}
+                                    <a href="{% url 'build:context_search_telescope' bundle.pk fac_investigation.pk fac.pk %}" class="text-decoration-none">
+                                        {% endif %}
+                                    {% endif %}
                                         <h4 class="card-title">{{ fac.name }}</h4>
                                         <p class="card-text">{{ fac.lid }}</p>
-                                        <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument_host' bundle.pk instrument_host.pk %}" style="margin-top: 15px;">Remove</a>
-                                    </div>
-                                </a>
+                                    {% if fac_investigation %}
+                                    </a>
+                                    {% endif %}
+                                    <form method="post" action="{% url 'build:delete_facility' bundle.pk fac.pk %}{% if not fac_investigation %}?next=bundle{% endif %}" style="margin-top: 15px;">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-danger">Remove</button>
+                                    </form>
+                                </div>
+                                {% endwith %}
                             </div>
                         </div>
                     {% endfor %}
