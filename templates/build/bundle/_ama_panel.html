@@ -25,6 +25,8 @@ whether a save succeeded and which file to reopen after the reload that follows.
      data-netcdf-id="{% if netcdf_file %}{{ netcdf_file.id }}{% endif %}"
      data-collection-id="{{ collection.id }}"
      data-has-override="{% if has_any_override %}true{% else %}false{% endif %}"
+     data-file-count="{{ collection_file_count }}"
+     data-collection-name="{{ collection.collection_name }}"
      data-saved="{% if panel_saved %}true{% else %}false{% endif %}">
 
    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
@@ -78,6 +80,28 @@ whether a save succeeded and which file to reopen after the reload that follows.
       action="{% if is_default_scope %}{% url 'build:ama_collection_defaults' pk_bundle=bundle.id pk_collection=collection.id %}{% else %}{% url 'build:netcdf_ama' pk_bundle=bundle.id pk_netcdf=netcdf_file.id %}{% endif %}">
       {% csrf_token %}
 
+      {% if apply_all_unconfirmed %}
+         {% comment %}Only when the save skipped the dialog, so the server asks here instead.{% endcomment %}
+         <div class="alert alert-warning small" role="alert" id="amaApplyAllInline">
+            <strong>Nothing has been saved yet.</strong>
+            {% if is_default_scope %}
+               Some files in {{ collection.collection_name }} have {{ apply_all_unconfirmed }}
+               values you set on them individually. Those will be replaced with these defaults.
+            {% else %}
+               You chose to save {{ apply_all_unconfirmed }} for all {{ collection_file_count }}
+               files in {{ collection.collection_name }}. Any values you set on individual files
+               will be replaced.
+            {% endif %}
+            <div class="form-check mt-2 mb-0">
+               <input class="form-check-input" type="checkbox" name="confirm_apply_all" value="1" id="amaConfirmApplyAll">
+               <label class="form-check-label fw-semibold" for="amaConfirmApplyAll">Yes, change every file</label>
+            </div>
+            Tick this and save again, or pick "Just this file".
+         </div>
+      {% else %}
+         <input type="hidden" name="confirm_apply_all" value="" class="ama-confirm-apply-all">
+      {% endif %}
+
       <div class="tab-content">
          {% for section in sections %}
             <div class="tab-pane fade {% if forloop.first %}show active{% endif %}"
@@ -89,7 +113,8 @@ whether a save succeeded and which file to reopen after the reload that follows.
 
                {% comment %}Scope first: it says what the fields below it are going to affect, so it
                   belongs above them rather than tucked in beside the save button.{% endcomment %}
-               <div class="ama-scope-note p-3 mb-3">
+               <div class="ama-scope-note p-3 mb-3" data-section-label="{{ section.label }}"
+                  data-others-own="{{ section.others_own }}">
                   {% if is_default_scope %}
                      <div class="form-check mb-0">
                         {{ section.form.apply_to_collection }}
@@ -99,16 +124,30 @@ whether a save succeeded and which file to reopen after the reload that follows.
                         <div class="form-text mb-0">{{ section.form.apply_to_collection.help_text }}</div>
                      </div>
                   {% else %}
-                     <div class="small fw-semibold mb-2">These {{ section.label }} values are</div>
+                     <div class="small mb-2 ama-scope-status">
+                        {% if section.has_override %}
+                           <i class="bi bi-pin-angle me-1" aria-hidden="true"></i>This file has its own {{ section.label }} values.
+                        {% else %}
+                           <i class="bi bi-layers me-1" aria-hidden="true"></i>This file uses the collection's {{ section.label }} values.
+                        {% endif %}
+                     </div>
+                     <div class="small fw-semibold mb-2">Save changes for</div>
                      {% for radio in section.form.apply_scope %}
                         <div class="form-check">
                            {{ radio.tag }}
                            <label class="form-check-label small" for="{{ radio.id_for_label }}">
                               {{ radio.choice_label }}
                            </label>
+                           <div class="form-text mt-0">
+                              {% if radio.data.value == 'file' %}
+                                 Only this file changes.
+                              {% else %}
+                                 All files in this collection get these values, including files you
+                                 upload later. Values you set on individual files are replaced.
+                              {% endif %}
+                           </div>
                         </div>
                      {% endfor %}
-                     <div class="form-text mb-0">{{ section.form.apply_scope.help_text }}</div>
                   {% endif %}
                </div>
 

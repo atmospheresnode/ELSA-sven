@@ -266,7 +266,7 @@ class DeleteThroughTheViewTests(TestCase):
         entry = Modification_History.objects.filter(bundle=self.bundle).first()
         self.assertIsNotNone(entry)
 
-        response = self.client.get('/build/{}/{}/modification_history/'.format(
+        response = self.client.post('/build/{}/{}/modification_history/'.format(
             self.bundle.pk, entry.pk))
 
         self.assertIn(response.status_code, (200, 302))
@@ -277,7 +277,7 @@ class DeleteThroughTheViewTests(TestCase):
         # on the labels that do have one. By description: a bundle also has the
         # "Bundle creation" entry ELSA writes when it is created.
         entry = Modification_History.objects.get(bundle=self.bundle, description='Initial delivery')
-        self.client.get('/build/{}/{}/modification_history/'.format(
+        self.client.post('/build/{}/{}/modification_history/'.format(
             self.bundle.pk, entry.pk))
 
         root = etree.parse(self.bundle.product_bundle.label()).getroot()

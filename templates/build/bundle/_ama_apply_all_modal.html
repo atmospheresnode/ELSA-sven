@@ -1,0 +1,138 @@
+{% comment %}
+Asks before an AMA save changes other files: "Every file in this collection" on a file, or the
+reset box on the collection defaults. Used by the bundle page and the standalone AMA page.
+Keep it outside any card or drawer.
+{% endcomment %}
+<style>
+   /* Above the metadata editor it opens over. */
+   #amaApplyAllModal { z-index: 1065; }
+</style>
+
+<div class="modal fade" id="amaApplyAllModal" tabindex="-1" aria-labelledby="amaApplyAllModal_title" aria-hidden="true">
+   <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+         <div class="modal-header">
+            <h5 class="modal-title" id="amaApplyAllModal_title">Change every file in this collection?</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+         </div>
+         <div class="modal-body">
+            <p class="mb-2" id="amaApplyAllLead"></p>
+            <ul class="mb-2 small" id="amaApplyAllOwn"></ul>
+            <p class="mb-0 small text-muted" id="amaApplyAllLabels"></p>
+         </div>
+         <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-danger btn-keep-bg" id="amaApplyAllConfirm">Change every file</button>
+         </div>
+      </div>
+   </div>
+</div>
+
+<script>
+(function () {
+   if (window.amaApplyAllWired) return;
+   window.amaApplyAllWired = true;
+
+   var pendingForm = null;
+
+   function plural(count, one, many) {
+      return count + ' ' + (count === 1 ? one : many);
+   }
+
+   function joinReadably(items) {
+      if (items.length <= 1) return items.join('');
+      return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+   }
+
+   // Sections in this save that reach other files, and how many of those files have their own values.
+   function impact(form) {
+      var root = form.closest('#amaPanelInner');
+      if (!root) return null;
+      var isDefault = root.dataset.scope === 'default';
+      var fileCount = parseInt(root.dataset.fileCount || '0', 10);
+      var sections = [];
+
+      form.querySelectorAll('.ama-scope-note').forEach(function (note) {
+         var own = parseInt(note.dataset.othersOwn || '0', 10);
+         var label = note.dataset.sectionLabel || '';
+         if (isDefault) {
+            var box = note.querySelector('input[type="checkbox"][name$="-apply_to_collection"]');
+            if (box && box.checked && own > 0) sections.push({ label: label, own: own });
+         } else {
+            var radio = note.querySelector('input[type="radio"][value="collection"]');
+            if (radio && radio.checked && fileCount > 1) sections.push({ label: label, own: own });
+         }
+      });
+
+      return {
+         isDefault: isDefault,
+         fileCount: fileCount,
+         collection: root.dataset.collectionName || 'this collection',
+         sections: sections
+      };
+   }
+
+   function fill(info) {
+      var names = joinReadably(info.sections.map(function (s) { return s.label; }));
+      var files = plural(info.fileCount, 'file', 'files');
+
+      document.getElementById('amaApplyAllLead').textContent = info.isDefault
+         ? 'Some files in ' + info.collection + ' have ' + names + ' values you set on them individually. Those will be replaced with these defaults.'
+         : names + ' will be saved for all ' + files + ' in ' + info.collection + ', including files you upload later.';
+
+      var list = document.getElementById('amaApplyAllOwn');
+      list.innerHTML = '';
+      info.sections.forEach(function (s) {
+         if (!s.own) return;
+         var item = document.createElement('li');
+         item.textContent = 'You set your own ' + s.label + ' values on ' +
+            plural(s.own, 'other file', 'other files') + '. They will be replaced.';
+         list.appendChild(item);
+      });
+      list.style.display = list.children.length ? '' : 'none';
+
+      document.getElementById('amaApplyAllLabels').textContent =
+         'ELSA will then rewrite the labels of all ' + files + ' in the background. Large files can take a few minutes.';
+      document.getElementById('amaApplyAllConfirm').textContent =
+         info.fileCount > 1 ? 'Change all ' + files : 'Change every file';
+   }
+
+   // Capture phase, so this runs before the editor's own submit handler.
+   document.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!form || form.id !== 'amaPanelForm') return;
+      var flag = form.querySelector('input.ama-confirm-apply-all');
+      // No flag means the server is asking inside the panel instead.
+      if (!flag || flag.value === '1') return;
+
+      var info = impact(form);
+      if (!info || !info.sections.length) return;
+
+      var el = document.getElementById('amaApplyAllModal');
+      if (!el || !window.bootstrap) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pendingForm = form;
+      fill(info);
+      bootstrap.Modal.getOrCreateInstance(el).show();
+   }, true);
+
+   document.addEventListener('click', function (e) {
+      if (!e.target.closest || !e.target.closest('#amaApplyAllConfirm')) return;
+      var form = pendingForm;
+      pendingForm = null;
+      var el = document.getElementById('amaApplyAllModal');
+      if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).hide();
+      if (!form || !document.body.contains(form)) return;
+
+      var flag = form.querySelector('input.ama-confirm-apply-all');
+      if (flag) flag.value = '1';
+      if (form.requestSubmit) {
+         form.requestSubmit();
+      } else {
+         form.submit();
+      }
+   });
+})();
+</script>

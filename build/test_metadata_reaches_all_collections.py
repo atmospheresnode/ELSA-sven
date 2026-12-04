@@ -338,7 +338,7 @@ class DataProductLabelsGetTheCitationTests(TestCase):
         self.fill_author('Grace', 'Hopper')
         self.assertTrue(self.has_citation(path), 'the fixture has no citation to delete')
 
-        response = self.client.get(reverse(
+        response = self.client.post(reverse(
             'build:citation_information_delete',
             args=[str(self.bundle.pk), str(self.citation.pk)]))
         self.assertIn(response.status_code, (200, 302))

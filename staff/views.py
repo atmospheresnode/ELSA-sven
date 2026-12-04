@@ -9,8 +9,6 @@ import json
 import logging
 import os
 import shutil
-import tarfile
-import tempfile
 from datetime import timedelta
 
 from django.apps import apps as django_apps
@@ -27,7 +25,7 @@ from django.utils.dateparse import parse_date
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_POST
 
-from build import preflight, validate_report
+from build import downloads, label_migrations, label_upgrades, preflight, validate_report
 from build.models import Bundle, ValidationRun
 from friends import passkeys, throttle
 from friends.models import AccountEvent, UserProfile, UserSession
@@ -801,8 +799,23 @@ def bundles(request):
         found = found.filter(submitted_at__isnull=False)
     else:
         submitted = ''
+    labels = request.GET.get('labels', '')
+    if labels == 'failed':
+        found = label_upgrades.failed_bundles(found)
+    elif labels == 'behind':
+        found = found.filter(label_revision__lt=label_migrations.head())
+    else:
+        labels = ''
+    page = _page(request, found)
+    failed_here = set(label_upgrades.failed_bundles(
+        Bundle.objects.filter(pk__in=[b.pk for b in page.object_list])).values_list('pk', flat=True))
+    for item in page.object_list:
+        item.label_update_failed = item.pk in failed_here
+    label_upgrades.alert_if_sweep_stopped()
     return render(request, 'staff/bundles.html', _console_context(
-        request, section='bundles', page=_page(request, found), query=query,
+        request, section='bundles', page=page, query=query, labels=labels,
+        failed_count=label_upgrades.failed_bundles().count(),
+        sweep_problem=label_upgrades.sweep_status()['problem'],
         bundle_type=bundle_type, submitted=submitted,
         saved_views=_saved_views(request, 'staff:bundles'), view_page='staff:bundles'))
 
@@ -825,33 +838,57 @@ def bundle_detail(request, pk):
         on_disk=os.path.isdir(directory),
         directory=directory,
         history=AuditEntry.objects.filter(target_type='bundle', target_id=str(bundle.pk))[:10],
+        label_pending=[m for m in label_migrations.pending(bundle) if m.applies_to(bundle)],
+        label_failed=label_upgrades.failed_update(bundle),
+        label_upgrades=bundle.upgrades.all()[:20],
+        label_undo=bundle.upgrades.filter(status='applied').first(),
     ))
 
 
-def _inside_archive(path):
-    root = os.path.realpath(settings.ARCHIVE_DIR)
-    real = os.path.realpath(path)
-    return real == root or real.startswith(root + os.sep)
+@console_view(roles.REVIEW_BUNDLES)
+def bundle_label_preview(request, pk):
+    """What the pending label updates would change, worked out on a copy."""
+    bundle = get_object_or_404(Bundle.objects.select_related('user'), pk=pk)
+    results = label_upgrades.preview_bundle(bundle)
+    for result in results:
+        result['notes'] = label_upgrades.describe(result['notes'])
+        result['lines'] = [(line, _diff_class(line)) for line in result['diff'].splitlines()]
+    return render(request, 'staff/label_preview.html', _console_context(
+        request, section='bundles', page_title='Label updates for {}'.format(bundle.name),
+        bundle=bundle, results=results))
+
+
+def _diff_class(line):
+    if line.startswith(('+++', '---')):
+        return 'file'
+    if line.startswith('@@'):
+        return 'hunk'
+    return {'+': 'add', '-': 'del'}.get(line[:1], '')
 
 
 @console_view()
 @limited('download')
 def bundle_download(request, pk):
-    """Bundle as a .tar.gz for review, in a temp file that's deleted when the response closes."""
+    """The bundle, or part of it (?part=), as a .tar made while it is sent. See build/downloads.py."""
     bundle = get_object_or_404(Bundle, pk=pk)
-    directory = bundle.directory()
-    if not _inside_archive(directory) or not os.path.isdir(directory):
+    folder = downloads.bundle_folder(bundle)
+    if folder is None:
         raise Http404('The bundle folder is missing.')
-
-    scratch = getattr(settings, 'TEMPORARY_DIR', '')
-    spool = tempfile.TemporaryFile(dir=scratch if scratch and os.path.isdir(scratch) else None)
-    with tarfile.open(fileobj=spool, mode='w:gz') as archive:
-        # Store symlinks as links so nothing outside the bundle ends up in the download.
-        archive.add(directory, arcname=os.path.basename(directory))
-    spool.seek(0)
-    audit.record(request, 'bundle.download', bundle)
-    return FileResponse(spool, as_attachment=True, content_type='application/gzip',
-                        filename='{0}.tar.gz'.format(os.path.basename(directory)))
+    part = request.GET.get('part', downloads.PART_ALL)
+    collection = request.GET.get('collection', '')
+    try:
+        response = downloads.bundle_response(request, folder, part, collection)
+    except downloads.DownloadsBusy:
+        return downloads.busy_response(request, reverse('staff:bundle', args=[bundle.pk]))
+    except OSError as error:
+        messages.error(request, "ELSA couldn't read this bundle's files: {}".format(error))
+        return redirect('staff:bundle', pk=bundle.pk)
+    if response is None:
+        raise Http404('No such part of this bundle.')
+    if getattr(response, 'fresh', False):
+        audit.record(request, 'bundle.download', bundle, changes={
+            'part': part, 'collection': collection, 'bytes': response['Content-Length']})
+    return response
 
 
 def _raw_report(run):
@@ -956,6 +993,7 @@ def health(request):
     except Exception:
         validate_version = ''
 
+    label_upgrades.alert_if_sweep_stopped()
     security = None
     if roles.has(request.user, roles.MANAGE_ACCOUNTS):
         from . import selfcheck
@@ -986,4 +1024,8 @@ def health(request):
         queued_runs=runs.filter(status=ValidationRun.STATUS_QUEUED).select_related('bundle')[:20],
         inbound_on=bool(comms.inbound_address()),
         mail_logging=settings.EMAIL_BACKEND == 'staff.mail_log.LoggingBackend',
+        label_sweep=label_upgrades.sweep_status(),
+        label_sweep_log=label_upgrades.sweep_log(),
+        labels_behind=Bundle.objects.filter(label_revision__lt=label_migrations.head(),
+                                            submitted_at__isnull=True).count(),
     ))

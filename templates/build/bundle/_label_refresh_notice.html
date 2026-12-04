@@ -1,0 +1,95 @@
+{% comment %}Collection-wide NetCDF label rewrites still running or failed (build/label_refresh.py).{% endcomment %}
+{% if label_refreshes %}
+<div id="labelRefreshNotices" data-status-url="{% url 'build:netcdf_label_refresh_status' bundle.pk %}">
+   {% for refresh in label_refreshes %}
+      {% if refresh.state == 'failed' %}
+         <div class="alert alert-warning d-flex align-items-start gap-2 mb-3" role="status"
+            data-refresh-collection="{{ refresh.collection_id }}" data-refresh-state="failed">
+            <i class="bi bi-exclamation-triangle-fill mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1">
+               <strong>ELSA couldn't finish updating the labels in {{ refresh.collection }}.</strong>
+               Your metadata is saved. The bundle can be submitted once the labels are updated.
+               {% if refresh.errors %}
+                  <ul class="small mb-0 mt-1">
+                     {% for error in refresh.errors %}<li>{{ error }}</li>{% endfor %}
+                     {% if refresh.more_errors %}<li>and {{ refresh.more_errors }} more</li>{% endif %}
+                  </ul>
+               {% endif %}
+               <form method="post" class="mt-2 mb-0"
+                  action="{% url 'build:netcdf_label_refresh_retry' bundle.pk refresh.collection_id %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-secondary btn-keep-bg">
+                     <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Try again
+                  </button>
+               </form>
+            </div>
+         </div>
+      {% else %}
+         <div class="alert alert-info d-flex align-items-start gap-2 mb-3" role="status"
+            data-refresh-collection="{{ refresh.collection_id }}" data-refresh-state="running">
+            <div class="spinner-border spinner-border-sm mt-1 flex-shrink-0" aria-hidden="true"></div>
+            <div class="flex-grow-1">
+               <strong>Updating the labels in {{ refresh.collection }}:</strong>
+               <span class="label-refresh-done">{{ refresh.done }}</span> of
+               <span class="label-refresh-total">{{ refresh.total }}</span> files done.
+               You can keep working. The bundle can be submitted once this finishes.
+            </div>
+         </div>
+      {% endif %}
+   {% endfor %}
+</div>
+
+<script>
+(function () {
+   var box = document.getElementById('labelRefreshNotices');
+   if (!box || !box.querySelector('[data-refresh-state="running"]')) return;
+
+   var url = box.dataset.statusUrl;
+   var failures = 0;
+
+   function check() {
+      fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+         .then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+         })
+         .then(function (data) {
+            failures = 0;
+            var byCollection = {};
+            (data.refreshes || []).forEach(function (r) { byCollection[r.collection_id] = r; });
+
+            var stillRunning = false;
+            box.querySelectorAll('[data-refresh-state="running"]').forEach(function (notice) {
+               var current = byCollection[notice.dataset.refreshCollection];
+               // Finished or stopped. Say so here rather than reloading over whatever the user is doing.
+               if (!current || current.state === 'failed') {
+                  var failed = !!current;
+                  notice.classList.remove('alert-info');
+                  notice.classList.add(failed ? 'alert-warning' : 'alert-success');
+                  notice.dataset.refreshState = failed ? 'failed' : 'done';
+                  var spinner = notice.querySelector('.spinner-border');
+                  if (spinner) spinner.remove();
+                  notice.querySelector('.flex-grow-1').textContent = failed
+                     ? 'ELSA couldn\'t finish updating the labels in ' + current.collection +
+                       '. Reload the page to see why and to try again.'
+                     : 'The labels are up to date. Reload the page to see them in the Files card.';
+                  return;
+               }
+               stillRunning = true;
+               notice.querySelector('.label-refresh-done').textContent = current.done;
+               notice.querySelector('.label-refresh-total').textContent = current.total;
+            });
+
+            if (stillRunning) setTimeout(check, 4000);
+         })
+         .catch(function () {
+            // Keep trying for a while if the server hiccups, then leave the notice as it is.
+            failures += 1;
+            if (failures < 5) setTimeout(check, 10000);
+         });
+   }
+
+   setTimeout(check, 3000);
+})();
+</script>
+{% endif %}

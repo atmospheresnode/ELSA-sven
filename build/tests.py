@@ -90,8 +90,11 @@ class AMATestCaseMixin(object):
         self.media_root = tempfile.mkdtemp(prefix='elsa-ama-media-')
         self.addCleanup(shutil.rmtree, self.media_root, True)
 
+        self.staging_dir = tempfile.mkdtemp(prefix='elsa-ama-staging-')
+        self.addCleanup(shutil.rmtree, self.staging_dir, True)
         self.settings_patcher = override_settings(
-            ARCHIVE_DIR=self.archive_dir, MEDIA_ROOT=self.media_root)
+            ARCHIVE_DIR=self.archive_dir, MEDIA_ROOT=self.media_root,
+            NETCDF_UPLOAD_STAGING_DIR=self.staging_dir)
         self.settings_patcher.enable()
         self.addCleanup(self.settings_patcher.disable)
 
@@ -140,8 +143,12 @@ class AMATestCaseMixin(object):
         """GET a URL the way the inline editor does, so the view returns just the panel."""
         return self.client.get(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
 
-    def panel_post(self, url, payload=None):
-        return self.client.post(url, payload or {}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+    def panel_post(self, url, payload=None, confirmed=True):
+        payload = dict(payload or {})
+        # Stands in for the apply-to-every-file dialog. confirmed=False posts as if it was skipped.
+        if confirmed:
+            payload.setdefault('confirm_apply_all', '1')
+        return self.client.post(url, payload, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
 
     def defaults_url(self, collection=None):
         return reverse('build:ama_collection_defaults', kwargs={
@@ -588,15 +595,18 @@ class AMAFormTests(AMATestCaseMixin, TestCase):
                 self.assertIn('apply_to_collection', fields)
                 self.assertNotIn('apply_scope', fields)
 
-    def test_the_file_scope_radio_starts_on_where_the_values_actually_live(self):
-        """The old checkbox rendered unchecked however the values were stored, so it never showed
-        the current state. The radio has to."""
+    def test_the_file_scope_radio_always_starts_on_just_this_file(self):
+        """A plain save must never reach other files, whether or not this file has its own values."""
         following = SimulationConfigurationForm(scope='file', has_override=False)
-        self.assertEqual(following.initial['apply_scope'],
-                         SimulationConfigurationForm.APPLY_COLLECTION)
+        self.assertEqual(following.initial['apply_scope'], SimulationConfigurationForm.APPLY_FILE)
 
         own = SimulationConfigurationForm(scope='file', has_override=True)
         self.assertEqual(own.initial['apply_scope'], SimulationConfigurationForm.APPLY_FILE)
+
+    def test_just_this_file_is_the_first_choice(self):
+        choices = [value for value, _label in SimulationConfigurationForm.APPLY_SCOPE_CHOICES]
+        self.assertEqual(choices, [SimulationConfigurationForm.APPLY_FILE,
+                                   SimulationConfigurationForm.APPLY_COLLECTION])
 
     def test_wants_apply_to_collection_reads_whichever_control_is_present(self):
         collection_form = SimulationConfigurationForm(
@@ -757,7 +767,7 @@ class AMAPanelViewTests(AMATestCaseMixin, TestCase):
 
     def test_saving_defaults_regenerates_every_file_in_that_collection_only(self):
         self.panel_post(self.defaults_url(), {'model-name': 'MarsWRF'})
-        self.assertEqual(self.regenerated, [sorted([self.nc_one.pk, self.nc_two.pk])])
+        self.assertEqual(self.regenerated, [[self.nc_one.pk], [self.nc_two.pk]])
 
     def test_saving_a_file_creates_an_override_and_regenerates_only_that_file(self):
         self.make_default_simulation(horizontal_grid_type='lat-lon')
@@ -830,7 +840,8 @@ class AMAPanelViewTests(AMATestCaseMixin, TestCase):
     def test_applying_from_a_file_regenerates_the_whole_collection(self):
         self.panel_post(self.file_url(), {
             'model-name': 'LMD', 'model-apply_scope': 'collection'})
-        self.assertEqual(self.regenerated, [sorted([self.nc_one.pk, self.nc_two.pk])])
+        # One file at a time, through the label refresh worker.
+        self.assertEqual(self.regenerated, [[self.nc_one.pk], [self.nc_two.pk]])
 
     def test_applying_from_the_defaults_panel_clears_per_file_overrides(self):
         self.make_default_simulation()
@@ -2607,14 +2618,37 @@ class AMAScopeRadioTests(AMATestCaseMixin, TestCase):
         views.regenerate_netcdf_labels = fake_regenerate
         self.addCleanup(setattr, views, 'regenerate_netcdf_labels', real)
 
-    def test_choosing_just_this_file_stores_an_override_even_when_it_matches_the_default(self):
-        """Without this the radio springs back to "same for every file" whenever the values happen
-        to agree, which reads as the setting not sticking."""
+    def test_just_this_file_with_unchanged_values_does_not_fork_the_file(self):
+        """It's the default now, so saving untouched sections must leave them following the collection."""
         self.make_default_model_metadata(name='MarsWRF', institution='NMSU')
 
         self.panel_post(self.file_url(), {
             'model-name': 'MarsWRF', 'model-institution': 'NMSU',
             'model-apply_scope': 'file',
+        })
+
+        self.assertIsNone(ModelMetadata.override_for_file(self.nc_one))
+
+    def test_just_this_file_with_a_change_stores_it_on_this_file_only(self):
+        self.make_default_model_metadata(name='MarsWRF', institution='NMSU')
+
+        self.panel_post(self.file_url(), {
+            'model-name': 'LMD', 'model-institution': 'NMSU', 'model-apply_scope': 'file',
+        })
+
+        self.assertEqual(ModelMetadata.override_for_file(self.nc_one).name, 'LMD')
+        self.assertIsNone(ModelMetadata.override_for_file(self.nc_two))
+        self.assertEqual(ModelMetadata.default_for_collection(self.alpha).name, 'MarsWRF')
+        self.assertEqual(self.regenerated, [[self.nc_one.pk]])
+
+    def test_a_file_with_its_own_values_keeps_them_even_when_they_match_the_default(self):
+        """Otherwise a later change to the collection default would start reaching it."""
+        self.make_default_model_metadata(name='MarsWRF', institution='NMSU')
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_one, name='LMD')
+
+        self.panel_post(self.file_url(), {
+            'model-name': 'MarsWRF', 'model-institution': 'NMSU', 'model-apply_scope': 'file',
         })
 
         override = ModelMetadata.override_for_file(self.nc_one)
@@ -2643,18 +2677,21 @@ class AMAScopeRadioTests(AMATestCaseMixin, TestCase):
         self.assertIsNone(ModelMetadata.override_for_file(self.nc_one))
         self.assertEqual(ModelMetadata.resolve_for_file(self.nc_one).name, 'MarsWRF')
 
-    def test_the_radio_comes_back_selected_on_where_the_values_live(self):
+    def test_the_panel_says_where_each_sections_values_live(self):
         self.make_default_model_metadata(name='MarsWRF')
         ModelMetadata.objects.create(
             bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_one, name='LMD')
 
         content = self.panel_get(self.file_url()).content.decode('utf-8')
 
-        # Model Metadata is stored on the file, so its radio sits on "just this file"; the two
-        # sections the file has no values for sit on "same for every file".
-        self.assertRegex(content, r'name="model-apply_scope" value="file"[^>]*checked')
-        self.assertRegex(content, r'name="sim-apply_scope" value="collection"[^>]*checked')
-        self.assertRegex(content, r'name="desc-apply_scope" value="collection"[^>]*checked')
+        self.assertIn('This file has its own Model Metadata values.', content)
+        self.assertIn("This file uses the collection's Simulation Configuration values.", content)
+        self.assertIn("This file uses the collection's File Description values.", content)
+        # The radios say what the next save does, so every section starts on this file only.
+        for prefix in ('model', 'sim', 'desc'):
+            self.assertRegex(content, r'name="{}-apply_scope" value="file"[^>]*checked'.format(prefix))
+            self.assertNotRegex(
+                content, r'name="{}-apply_scope" value="collection"[^>]*checked'.format(prefix))
 
 
 @override_settings(ALLOWED_HOSTS=['testserver', 'localhost'])
