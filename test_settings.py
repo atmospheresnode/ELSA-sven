@@ -1,4 +1,5 @@
 # Settings for running the test suite locally.
+import tempfile
 #
 # The MariaDB account ELSA runs under cannot CREATE the `test_<db>` database that Django's test
 # runner wants, which makes the suite unrunnable against the normal settings. This module keeps
@@ -28,3 +29,7 @@ CACHES = {
 }
 
 PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+
+# Collection-wide label rewrites run in the test process, never as a spawned manage.py.
+NETCDF_LABEL_REFRESH_INLINE = True
+LABEL_UPGRADE_DIR = tempfile.mkdtemp(prefix='elsa-test-label-upgrades-')

@@ -6249,6 +6249,58 @@ def remove_staged_upload(sender, instance, **kwargs):
         logging.getLogger(__name__).warning('could not remove staged upload %s: %s', instance.id, exc)
 
 
+class NetCDFLabelRefresh(models.Model):
+    """One background rewrite of every NetCDF label in a collection (see build/label_refresh.py).
+
+    Only the newest row for a collection matters. Older ones are cleared when a new one starts.
+    """
+    QUEUED = 'queued'
+    RUNNING = 'running'
+    DONE = 'done'
+    FAILED = 'failed'
+    STATUS_CHOICES = (
+        (QUEUED, 'Queued'),
+        (RUNNING, 'Running'),
+        (DONE, 'Done'),
+        (FAILED, 'Failed'),
+    )
+    ACTIVE = (QUEUED, RUNNING)
+
+    # No heartbeat for this long means the worker died.
+    STALL_AFTER = datetime.timedelta(minutes=20)
+
+    bundle = models.ForeignKey(Bundle, on_delete=models.CASCADE, related_name='label_refreshes')
+    collection = models.ForeignKey(
+        AdditionalCollections, on_delete=models.CASCADE, related_name='label_refreshes')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=QUEUED)
+    total = models.PositiveIntegerField(default=0)
+    done = models.PositiveIntegerField(default=0)
+    errors = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(default=timezone.now)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['bundle', 'collection'])]
+
+    def __str__(self):
+        return 'labels for collection {} ({}, {} of {})'.format(
+            self.collection_id, self.status, self.done, self.total)
+
+    def stalled(self, now=None):
+        if self.status not in self.ACTIVE:
+            return False
+        last = self.heartbeat_at or self.created_at
+        return last < (now or timezone.now()) - self.STALL_AFTER
+
+    def state(self, now=None):
+        """'running', 'done' or 'failed'. Queued counts as running, a dead worker as failed."""
+        if self.status in self.ACTIVE:
+            return self.FAILED if self.stalled(now) else self.RUNNING
+        return self.status
+
+
 # --- AMA Discipline Dictionary user-supplied classes ---
 # The NetCDF harvest fills ama:Variable and ama:Coordinate. The rest comes from these models:
 # 

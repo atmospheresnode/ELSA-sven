@@ -538,6 +538,11 @@ class AwkwardStateAudit(AMATestCaseMixin, TestCase):
         for name, value in re.findall(
                 r'<textarea[^>]*name="(sim-[^"]+)"[^>]*>(.*?)</textarea>', panel, re.S):
             payload[name] = value.strip()
+        # Selects too: a browser posts the selected option.
+        for name, options in re.findall(
+                r'<select[^>]*name="(sim-[^"]+)"[^>]*>(.*?)</select>', panel, re.S):
+            chosen = re.search(r'<option value="([^"]*)"[^>]*selected', options)
+            payload[name] = chosen.group(1) if chosen else ''
 
         self.panel_post(self.file_url(), payload)
 

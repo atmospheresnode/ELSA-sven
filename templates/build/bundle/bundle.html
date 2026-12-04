@@ -269,6 +269,7 @@
    
    <div class="container-fluid pt-3">
       {% include 'build/bundle/_label_updates_notice.html' %}
+      {% include 'build/bundle/_label_refresh_notice.html' %}
       <!-- Info Card + Bundle Components -->
       <div class="row align-items-stretch">
          <div class="col-md-6">
@@ -862,9 +863,12 @@
                               </button>
                            </div>
                            <div class="col-12 col-md-6 mb-2">
-                              <a href="{% url 'build:bundle_delete' bundle.pk %}" class="btn btn-danger w-100">
-                                 Confirm Delete
-                              </a>
+                              <form method="post" action="{% url 'build:bundle_delete' bundle.pk %}">
+                                 {% csrf_token %}
+                                 <button type="submit" class="btn btn-danger btn-keep-bg w-100">
+                                    Confirm Delete
+                                 </button>
+                              </form>
                            </div>
                         </div>
                      </div>
@@ -1994,6 +1998,7 @@
    
    <div class="container-fluid pt-3">
       {% include 'build/bundle/_label_updates_notice.html' %}
+      {% include 'build/bundle/_label_refresh_notice.html' %}
       <!-- Info Card + Bundle Components -->
       <div class="row align-items-stretch">
          <div class="col-md-6">
@@ -3615,9 +3620,12 @@ also follows the project's own rule: modals go outside the card structure they b
                         </button>
                      </div>
                      <div class="col-12 col-md-6 mb-2">
-                        <a href="{% url 'build:bundle_delete' bundle.pk %}" class="btn btn-danger w-100">
-                           Confirm Delete
-                        </a>
+                        <form method="post" action="{% url 'build:bundle_delete' bundle.pk %}">
+                           {% csrf_token %}
+                           <button type="submit" class="btn btn-danger btn-keep-bg w-100">
+                              Confirm Delete
+                           </button>
+                        </form>
                      </div>
                   </div>
                </div>
@@ -4350,6 +4358,8 @@ Has its own form; JS populates hidden inputs with the selected IDs on show. -->
       </div>
    </div>
 </div>
+
+{% include 'build/bundle/_ama_apply_all_modal.html' %}
 
 <script>
 (function () {

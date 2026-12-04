@@ -151,6 +151,9 @@ urlpatterns = [
     re_path(r'^(?P<pk_bundle>\d+)/netcdf/(?P<pk_netcdf>\d+)/ama/$', views.netcdf_ama, name='netcdf_ama'),
     re_path(r'^(?P<pk_bundle>\d+)/netcdf/(?P<pk_netcdf>\d+)/ama/reset/$', views.netcdf_ama_reset, name='netcdf_ama_reset'),
     re_path(r'^(?P<pk_bundle>\d+)/netcdf/(?P<pk_netcdf>\d+)/ama/copy/$', views.netcdf_ama_copy, name='netcdf_ama_copy'),
+    path('<int:pk_bundle>/netcdf/labels/', views.netcdf_label_refresh_status, name='netcdf_label_refresh_status'),
+    path('<int:pk_bundle>/netcdf/labels/<int:pk_collection>/retry/', views.netcdf_label_refresh_retry,
+         name='netcdf_label_refresh_retry'),
     re_path(r'^(?P<pk_bundle>\d+)/netcdf/(?P<pk_netcdf>\d+)/assign_collection/$', views.assign_netcdf_collection, name='assign_netcdf_collection'),
     
     # Submit Bundle for Review

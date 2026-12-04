@@ -26,6 +26,7 @@ import fcntl
 import hashlib
 import io
 import logging
+import mimetypes
 import os
 import re
 import shutil
@@ -279,7 +280,43 @@ def clean_filename(raw):
         raise UploadError(400, 'That file name cannot be used. Please rename the file.')
     if not stored or stored.startswith('.') or stored in ('.', '..'):
         raise UploadError(400, 'That file name cannot be used. Please rename the file.')
-    return name, stored
+    return name, safe_netcdf_name(stored)
+
+
+NETCDF_EXTENSIONS = ('nc', 'nc4', 'cdf', 'netcdf')
+# Apache runs these as PHP (conf.d/php*.conf) or as server-side includes.
+_HANDLER_EXTENSIONS = re.compile(r'^(php\d*|phar|phtml?|pht|shtml|cgi)$')
+
+
+_ACTIVE_TYPES = re.compile(r'html|xml|svg|javascript|ecmascript')
+
+
+def _apache_would_use(segment):
+    """True if this part of a name would make Apache run the file or a browser render it."""
+    segment = segment.lower()
+    if segment in NETCDF_EXTENSIONS:
+        return False
+    if _HANDLER_EXTENSIONS.match(segment):
+        return True
+    # mimetypes reads /etc/mime.types, the same list Apache uses.
+    kind = mimetypes.guess_type('x.' + segment, strict=False)[0] or ''
+    return bool(_ACTIVE_TYPES.search(kind))
+
+
+def safe_netcdf_name(stored):
+    """The name to use on disk.
+
+    The archive folder is served by Apache, which picks a handler or content type from every
+    dot in a name, so shell.php or shell.php.nc could run or render as a page. A dot before
+    anything Apache would act on becomes an underscore. Real names like
+    00000.atmos_average.nc or 03340.fixed are left alone. Nothing is refused here; the magic
+    bytes decide what gets in.
+    """
+    parts = stored.split('.')
+    name = parts[0]
+    for segment in parts[1:]:
+        name += ('_' if _apache_would_use(segment) else '.') + segment
+    return name
 
 
 def _label_name(stored_name):

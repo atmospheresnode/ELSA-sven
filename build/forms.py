@@ -163,7 +163,8 @@ class BundleForm(forms.ModelForm):
         })
     )
 
-    bundleID = forms.CharField(required=False, max_length=MAX_BUNDLE_NAME, widget=forms.TextInput(attrs={
+    bundleID = forms.CharField(required=False, max_length=MAX_BUNDLE_NAME,
+                               validators=[validate_path_component], widget=forms.TextInput(attrs={
             'class' : 'form-control',
             'id': 'bundleID',
             'placeholder': 'Bundle ID (Optional - Leave blank to auto generate)'
@@ -1202,7 +1203,7 @@ class AnnexProductDocumentForm(forms.ModelForm):
 
     document_name = forms.CharField(
         required = True,
-        max_length=100,
+        max_length=100, validators=[validate_path_component],
         label='Document Title',
         label_suffix = '',
         widget=forms.TextInput(attrs={
@@ -1261,7 +1262,7 @@ class AnnexProductDocumentForm(forms.ModelForm):
 class ProductDocumentForm(forms.ModelForm):
     document_name = forms.CharField(
         required=True,
-        max_length=100,
+        max_length=100, validators=[validate_path_component],
         label_suffix = '',
         widget=forms.TextInput(attrs={
             'class': 'form-control',
@@ -2201,16 +2202,17 @@ class AMAScopedFormMixin(AMAFormGroupsMixin):
 
     `scope` is 'collection' for the default row and 'file' for one file's override.
 
-    * File scope has `apply_scope`, a radio for every file or just this file (see `_save_ama_section`).
+    * File scope has `apply_scope`, a radio for just this file or every file (see `_save_ama_section`).
     * Collection scope has `apply_to_collection`, which also discards per-file overrides.
     """
 
     APPLY_COLLECTION = 'collection'
     APPLY_FILE = 'file'
 
+    # Narrowest first. It's also the default, so a plain save never touches other files.
     APPLY_SCOPE_CHOICES = (
-        (APPLY_COLLECTION, 'Same for every file in this collection'),
         (APPLY_FILE, 'Just this file'),
+        (APPLY_COLLECTION, 'Every file in this collection'),
     )
 
     # Declared on each form since Django doesn't collect fields from a plain mixin.
@@ -2218,8 +2220,8 @@ class AMAScopedFormMixin(AMAFormGroupsMixin):
 
     def __init__(self, *args, **kwargs):
         self.scope = kwargs.pop('scope', 'collection')
-        # Whether this file has its own values for this section. Sets the starting radio.
-        has_override = kwargs.pop('has_override', False)
+        # Whether this file has its own values for this section.
+        self.has_override = kwargs.pop('has_override', False)
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
             field.required = False
@@ -2239,13 +2241,9 @@ class AMAScopedFormMixin(AMAFormGroupsMixin):
             self.fields.pop('apply_to_collection', None)
             radio = self.fields.get('apply_scope')
             if radio is not None:
-                radio.help_text = (
-                    'Files uploaded into this collection later inherit the collection value. '
-                    '"Just this file" leaves every other file alone.')
+                # Each choice is explained under it in _ama_panel.html.
                 if not self.is_bound:
-                    self.initial.setdefault(
-                        'apply_scope',
-                        self.APPLY_FILE if has_override else self.APPLY_COLLECTION)
+                    self.initial.setdefault('apply_scope', self.APPLY_FILE)
         else:
             self.fields.pop('apply_scope', None)
             checkbox = self.fields.get('apply_to_collection')

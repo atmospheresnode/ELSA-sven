@@ -101,6 +101,12 @@ def _labels_up_to_date(bundle):
     return label_upgrades.failed_update(bundle) is None
 
 
+def _netcdf_labels_settled(bundle):
+    """No collection-wide NetCDF label rewrite is still running or has failed."""
+    from build import label_refresh
+    return label_refresh.settled(bundle)
+
+
 REQUIREMENTS = [
     Requirement(
         'citation-missing', 'citation_information_set',
@@ -155,6 +161,16 @@ REQUIREMENTS = [
         'empty. Add a document describing the data: how it was produced, what the '
         'variables mean, or how to read it. A README or user guide is enough.',
         CARD_DOCUMENT, check=_has_document, bundle_types=('External',)),
+
+    # Otherwise the labels sent for review could still carry the old metadata.
+    Requirement(
+        'netcdf-labels-updating', None,
+        'Let ELSA finish updating your NetCDF labels',
+        'A metadata change that applies to a whole collection rewrites the label of every file '
+        'in it. ELSA does this in the background, and it can take a few minutes for large files. '
+        'The notice at the top of the bundle page shows how far it has got, and has a Try again '
+        'button if it stopped.',
+        CARD_NETCDF, check=_netcdf_labels_settled, bundle_types=('External',)),
 
     # Otherwise a bundle could go for review with the very labels the update was meant to fix.
     Requirement(

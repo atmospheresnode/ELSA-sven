@@ -143,7 +143,7 @@ class AutoRecheckOnChangeTests(TestCase):
         self.record_a_finished_check()
         self.assertFalse(self.page_will_recheck())
 
-        self.client.get(reverse('build:citation_information_delete',
+        self.client.post(reverse('build:citation_information_delete',
                                 args=[str(self.bundle.pk), str(citation.pk)]))
 
         self.assertTrue(self.page_will_recheck(), 'a delete did not trigger a recheck')

@@ -221,6 +221,15 @@ class AMABrowserTestCase(StaticLiveServerTestCase):
             'getComputedStyle(document.querySelector("#amaMetadataModal .modal-dialog"))'
             '.transform === "none"', timeout=10000)
 
+    def confirm_apply_all(self):
+        """Answer yes in the apply-to-every-file dialog."""
+        dialog = self.page.locator('#amaApplyAllModal')
+        dialog.wait_for(state='visible', timeout=10000)
+        self.page.wait_for_function(
+            'getComputedStyle(document.querySelector("#amaApplyAllModal .modal-dialog"))'
+            '.transform === "none"', timeout=10000)
+        self.page.locator('#amaApplyAllConfirm').click()
+
     # -- panel loading -------------------------------------------------------------------------
 
     def test_clicking_a_label_opens_the_metadata_editor_for_its_file(self):
@@ -262,16 +271,18 @@ class AMABrowserTestCase(StaticLiveServerTestCase):
         panel.locator('button[data-bs-target="#amaTabsim"]').click()
         panel.locator('#amaTabsim').wait_for(state='visible', timeout=5000)
 
-    def test_each_section_says_which_scope_its_values_are_held_at(self):
+    def test_each_section_says_where_its_values_live_and_saves_to_this_file(self):
         self.open_bundle()
         self.open_metadata(self.nc_one)
 
         panel = self.panel()
-        # Nothing stored yet, so every section is following the collection.
+        # Nothing stored yet, so every section follows the collection, but a save stays on this file.
         for prefix in ('model', 'sim', 'desc'):
             with self.subTest(section=prefix):
                 self.assertTrue(panel.locator(
-                    'input[name="{}-apply_scope"][value="collection"]'.format(prefix)).is_checked())
+                    'input[name="{}-apply_scope"][value="file"]'.format(prefix)).is_checked())
+        self.assertIn("This file uses the collection's Model Metadata values.",
+                      panel.locator('#amaTabmodel .ama-scope-status').inner_text())
 
     # -- the guard that only a browser can exercise ---------------------------------------------
 
@@ -700,11 +711,11 @@ class AMABrowserTestCase(StaticLiveServerTestCase):
 
         self.panel().locator('#id_model-name').fill('MarsWRF')
         self.panel().locator('#id_model-institution').fill('NMSU')
-        self.assertTrue(self.panel().locator(
-            'input[name="model-apply_scope"][value="collection"]').is_checked())
+        self.panel().locator('input[name="model-apply_scope"][value="collection"]').check()
 
         self.page.evaluate('window.__preSave = true')
         self.panel().locator('#amaPanelForm button[type="submit"]').click()
+        self.confirm_apply_all()
         self.page.wait_for_function('window.__preSave === undefined', timeout=20000)
 
         # Both files in alpha now read 2 of 28; the file in beta is still undescribed. Filling
@@ -728,8 +739,10 @@ class AMABrowserTestCase(StaticLiveServerTestCase):
         self.open_bundle()
         self.open_metadata(self.nc_one)
         self.panel().locator('#id_model-name').fill('MarsWRF')
+        self.panel().locator('input[name="model-apply_scope"][value="collection"]').check()
         self.page.evaluate('window.__preSave = true')
         self.panel().locator('#amaPanelForm button[type="submit"]').click()
+        self.confirm_apply_all()
         self.page.wait_for_function('window.__preSave === undefined', timeout=20000)
 
         self.open_metadata(self.nc_two)
@@ -747,6 +760,179 @@ class AMABrowserTestCase(StaticLiveServerTestCase):
         self.open_metadata(self.nc_two)
         self.assertTrue(self.panel().locator(
             'input[name="model-apply_scope"][value="file"]').is_checked())
+
+    # -- changing every file needs a yes ---------------------------------------------------------
+
+    def test_a_plain_save_never_asks_and_only_changes_this_file(self):
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=None, name='MarsWRF')
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_two, name='LMD')
+        errors = []
+        self.page.on('pageerror', lambda error: errors.append(str(error)))
+
+        self.open_bundle()
+        self.open_metadata(self.nc_one)
+        self.panel().locator('#id_model-name').fill('GFDL')
+        self.page.evaluate('window.__preSave = true')
+        self.panel().locator('#amaPanelForm button[type="submit"]').click()
+        self.page.wait_for_function('window.__preSave === undefined', timeout=20000)
+
+        self.assertFalse(self.page.locator('#amaApplyAllModal').is_visible())
+        self.assertEqual(ModelMetadata.override_for_file(self.nc_one).name, 'GFDL')
+        self.assertEqual(ModelMetadata.override_for_file(self.nc_two).name, 'LMD')
+        self.assertEqual(ModelMetadata.default_for_collection(self.alpha).name, 'MarsWRF')
+        self.assertEqual(errors, [])
+
+    def test_every_file_asks_first_and_cancel_saves_nothing(self):
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_two, name='LMD')
+
+        self.open_bundle()
+        self.open_metadata(self.nc_one)
+        self.panel().locator('#id_model-name').fill('GFDL')
+        self.panel().locator('input[name="model-apply_scope"][value="collection"]').check()
+        self.panel().locator('#amaPanelForm button[type="submit"]').click()
+
+        dialog = self.page.locator('#amaApplyAllModal')
+        dialog.wait_for(state='visible', timeout=10000)
+        text = dialog.inner_text()
+        self.assertIn('Model Metadata will be saved for all 2 files in alpha, including files you upload later.', text)
+        self.assertIn('You set your own Model Metadata values on 1 other file. They will be replaced.', text)
+        self.assertIn('Change all 2 files', text)
+        # It sits above the editor, not behind it.
+        self.assertGreater(
+            int(dialog.evaluate('el => getComputedStyle(el).zIndex')),
+            int(self.page.locator('#amaMetadataModal').evaluate('el => getComputedStyle(el).zIndex')))
+
+        dialog.locator('button[data-bs-dismiss="modal"]').last.click()
+        dialog.wait_for(state='hidden', timeout=10000)
+
+        # Still in the editor with the edit kept, and nothing saved.
+        self.assertTrue(self.page.locator('#amaMetadataModal').is_visible())
+        self.assertEqual(self.panel().locator('#id_model-name').input_value(), 'GFDL')
+        self.assertIsNone(ModelMetadata.default_for_collection(self.alpha))
+        self.assertEqual(ModelMetadata.override_for_file(self.nc_two).name, 'LMD')
+        submit = self.panel().locator('#amaPanelForm button[type="submit"]')
+        self.assertFalse(submit.is_disabled())
+
+    def test_saying_yes_saves_for_every_file(self):
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_two, name='LMD')
+
+        self.open_bundle()
+        self.open_metadata(self.nc_one)
+        self.panel().locator('#id_model-name').fill('GFDL')
+        self.panel().locator('input[name="model-apply_scope"][value="collection"]').check()
+        self.page.evaluate('window.__preSave = true')
+        self.panel().locator('#amaPanelForm button[type="submit"]').click()
+        self.confirm_apply_all()
+        self.page.wait_for_function('window.__preSave === undefined', timeout=20000)
+
+        self.assertEqual(ModelMetadata.default_for_collection(self.alpha).name, 'GFDL')
+        self.assertIsNone(ModelMetadata.override_for_file(self.nc_two))
+        self.assertEqual(self.page.locator('.modal-backdrop').count(), 0)
+
+    def test_the_standalone_page_asks_too(self):
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_two, name='LMD')
+        url = reverse('build:netcdf_ama', kwargs={'pk_bundle': self.bundle.pk,
+                                                  'pk_netcdf': self.nc_one.pk})
+        self.page.goto(self.live_server_url + url)
+        self.page.locator('#id_model-name').fill('GFDL')
+        self.page.locator('input[name="model-apply_scope"][value="collection"]').check()
+        self.page.locator('#amaPanelForm button[type="submit"]').click()
+        self.page.wait_for_selector('#amaApplyAllModal.show, #amaApplyAllInline', timeout=10000)
+
+        if self.page.locator('#amaApplyAllModal.show').count() == 0:
+            # No Bootstrap JS on that page: the server asks in the panel instead.
+            self.page.locator('#amaApplyAllInline').wait_for(state='visible', timeout=10000)
+            self.assertIsNone(ModelMetadata.default_for_collection(self.alpha))
+            self.page.locator('#amaConfirmApplyAll').check()
+            self.page.locator('#amaPanelForm button[type="submit"]').click()
+        else:
+            self.confirm_apply_all()
+
+        self.page.wait_for_function(
+            '!document.querySelector("#amaApplyAllInline")', timeout=20000)
+        self.page.wait_for_load_state('domcontentloaded')
+        self.assertEqual(ModelMetadata.default_for_collection(self.alpha).name, 'GFDL')
+
+    def test_the_defaults_page_asks_before_resetting_files(self):
+        ModelMetadata.objects.create(
+            bundle=self.bundle, collection=self.alpha, netcdf_file=self.nc_two, name='LMD')
+        url = reverse('build:ama_collection_defaults', kwargs={
+            'pk_bundle': self.bundle.pk, 'pk_collection': self.alpha.pk})
+        self.page.goto(self.live_server_url + url)
+        self.page.locator('#id_model-name').fill('GFDL')
+        self.page.locator('input[name="model-apply_to_collection"]').check()
+        self.page.locator('#amaPanelForm button[type="submit"]').click()
+        self.page.wait_for_selector('#amaApplyAllModal.show, #amaApplyAllInline', timeout=10000)
+
+        if self.page.locator('#amaApplyAllModal.show').count() == 0:
+            self.page.locator('#amaApplyAllInline').wait_for(state='visible', timeout=10000)
+        else:
+            self.assertIn('have Model Metadata values you set on them individually',
+                          self.page.locator('#amaApplyAllModal').inner_text())
+        self.assertEqual(ModelMetadata.override_for_file(self.nc_two).name, 'LMD')
+
+    # -- background label rewrite ---------------------------------------------------------------
+
+    def test_the_progress_notice_follows_the_worker(self):
+        from django.utils import timezone
+        from build.models import NetCDFLabelRefresh
+
+        refresh = NetCDFLabelRefresh.objects.create(
+            bundle=self.bundle, collection=self.alpha, status='running', done=0, total=2,
+            heartbeat_at=timezone.now())
+        errors = []
+        self.page.on('pageerror', lambda error: errors.append(str(error)))
+        self.open_bundle()
+
+        notice = self.page.locator('#labelRefreshNotices [data-refresh-collection="{}"]'.format(
+            self.alpha.pk))
+        self.assertIn('0 of 2 files done', notice.inner_text())
+
+        refresh.done = 1
+        refresh.heartbeat_at = timezone.now()
+        refresh.save()
+        self.page.wait_for_function(
+            'document.querySelector(".label-refresh-done").textContent === "1"', timeout=15000)
+
+        refresh.status = 'done'
+        refresh.done = 2
+        refresh.save()
+        self.page.wait_for_function(
+            'document.querySelector("#labelRefreshNotices [data-refresh-state=\\"done\\"]")',
+            timeout=15000)
+        self.assertIn('up to date', notice.inner_text())
+        self.assertEqual(errors, [])
+
+    def test_a_failure_while_watching_turns_the_notice_into_a_warning(self):
+        from django.utils import timezone
+        from build.models import NetCDFLabelRefresh
+
+        refresh = NetCDFLabelRefresh.objects.create(
+            bundle=self.bundle, collection=self.alpha, status='running', total=2,
+            heartbeat_at=timezone.now())
+        self.open_bundle()
+
+        refresh.status = 'failed'
+        refresh.errors = 'x: broken'
+        refresh.save()
+        self.page.wait_for_function(
+            'document.querySelector("#labelRefreshNotices [data-refresh-state=\\"failed\\"]")',
+            timeout=15000)
+        self.assertIn("couldn't finish", self.page.locator('#labelRefreshNotices').inner_text())
+
+        # After a reload the page shows the details and Try again, which works.
+        self.page.reload()
+        self.page.locator('#labelRefreshNotices button[type="submit"]').click()
+        self.page.wait_for_load_state('domcontentloaded')
+        self.page.wait_for_function('!document.querySelector("#labelRefreshNotices")',
+                                    timeout=15000)
+        self.assertEqual(
+            [r.status for r in NetCDFLabelRefresh.objects.filter(collection=self.alpha)], ['done'])
 
     def test_an_archive_bundle_shows_no_metadata_affordance_at_all(self):
         """AMA is External-only, and the Files card is shared by both branches."""
