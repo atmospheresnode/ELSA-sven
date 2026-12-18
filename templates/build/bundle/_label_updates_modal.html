@@ -8,6 +8,9 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
          </div>
          <div class="modal-body">
+            {% if label_updates_unseen %}
+            <p class="mb-2"><strong>ELSA updated {{ label_updates_unseen_files }} in this bundle.</strong></p>
+            {% endif %}
             <p class="text-muted small">
                When ELSA changes how it writes labels, it updates labels made earlier too, so every
                bundle follows the same rules. These are the changes it made to this one. Open a
@@ -18,7 +21,8 @@
                <li class="list-group-item">
                   <div class="d-flex justify-content-between align-items-start gap-2">
                      <strong>{{ update.title }}</strong>
-                     {% if update.status == 'restored' %}<span class="badge rounded-pill bg-secondary">Undone</span>{% endif %}
+                     {% if update.status == 'restored' %}<span class="badge rounded-pill bg-secondary">Undone</span>
+                     {% elif update.status == 'applied' and not update.seen_at %}<span class="badge rounded-pill bg-info text-dark">New</span>{% endif %}
                   </div>
                   <div class="text-muted small mb-1">
                      {% timezone "America/Denver" %}{{ update.applied_at|date:"F j, Y \a\t g:i A T" }}{% endtimezone %}
@@ -45,7 +49,11 @@
             </ul>
          </div>
          <div class="modal-footer">
+            {% if label_updates_unseen %}
+            <button type="button" class="btn btn-primary btn-keep-bg" data-bs-dismiss="modal">OK</button>
+            {% else %}
             <button type="button" class="btn btn-secondary btn-keep-bg" data-bs-dismiss="modal">Close</button>
+            {% endif %}
          </div>
       </div>
    </div>
@@ -94,6 +102,11 @@
       });
    }
    modal.addEventListener('shown.bs.modal', dismiss, {once: true});
+   // New changes open the window once by itself, unless the page already opened another one.
+   window.addEventListener('load', function () {
+      if (!window.bootstrap || document.body.classList.contains('modal-open')) { return; }
+      bootstrap.Modal.getOrCreateInstance(modal).show();
+   });
    form.addEventListener('submit', function (event) {
       event.preventDefault();
       dismiss();
