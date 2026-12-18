@@ -57,13 +57,16 @@ Add Context: Instrument
                     {% for ins in bundle_instrument_set %}
                         <div class="col-sm-6 col-md-4 mb-4">
                             <div class="card">
-                                <a href="{% url 'build:context_search_target_investigation' bundle.pk ins.investigations.first.pk %}" class="text-decoration-none">
-                                    <div class="card-body text-center">
+                                <div class="card-body text-center">
+                                    <a href="{% url 'build:context_search_target_investigation' bundle.pk ins.investigations.first.pk %}" class="text-decoration-none">
                                         <h4 class="card-title">{{ ins.name }}</h4>
                                         <p class="card-text">{{ ins.lid }}</p>
-                                        <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument' bundle.pk ins.pk %}" style="margin-top: 15px;">Remove</a>
-                                    </div>
-                                </a>
+                                    </a>
+                                    <form method="post" action="{% url 'build:delete_instrument' bundle.pk ins.pk %}" style="margin-top: 15px;">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-danger">Remove</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                     {% endfor %}

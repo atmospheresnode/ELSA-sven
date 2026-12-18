@@ -1012,7 +1012,10 @@
                                     <a type="button" class="btn btn-light text-light" href="{% url 'build:context_search_target_investigation' bundle.pk investigation.pk %}">Add Target</a>
                                     
                                     
-                                    <a type="button" class="btn btn-danger" href="{% url 'build:delete_investigation' bundle.pk investigation.pk %}">Remove</a>
+                                    <form method="post" class="d-inline" action="{% url 'build:delete_investigation' bundle.pk investigation.pk %}">
+                                       {% csrf_token %}
+                                       <button type="submit" class="btn btn-danger">Remove</button>
+                                    </form>
                                     
                                     <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                                  </div>
@@ -1052,7 +1055,10 @@
                                  <h5 class="card-title">{{ instrument_host }}</h5>
                                  <p class="card-text">Investigation(s): {{ instrument_host.investigations.last }}</p>
                                  <p class="card-text">{{ instrument_host.lid }}</p>
-                                 <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument_host' bundle.pk instrument_host.pk %}?next=bundle">Remove</a>
+                                 <form method="post" action="{% url 'build:delete_instrument_host' bundle.pk instrument_host.pk %}?next=bundle">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger">Remove</button>
+                                 </form>
                                  
                                  <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                               </div>
@@ -1106,7 +1112,10 @@
                               <div class="card-body">
                                  <h5 class="card-title">{{ instrument }}</h5>
                                  <p class="card-text">{{ instrument.lid }}</p>
-                                 <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument' bundle.pk instrument.pk %}?next=bundle">Remove</a>
+                                 <form method="post" action="{% url 'build:delete_instrument' bundle.pk instrument.pk %}?next=bundle">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger">Remove</button>
+                                 </form>
                                  
                                  <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                               </div>
@@ -1191,7 +1200,10 @@
                                     {% endfor %}
                                  </p>
                                  <p class="card-text">{{ target.lid }}</p>
-                                 <a type="button" class="btn btn-danger" href="{% url 'build:delete_target' bundle.pk target.pk %}">Remove</a>
+                                 <form method="post" action="{% url 'build:delete_target' bundle.pk target.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger">Remove</button>
+                                 </form>
                                  
                                  <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                               </div>
@@ -1272,7 +1284,10 @@
                                     {% endfor %}
                                  </p>
                                  <p class="card-text">{{ target.lid }}</p>
-                                 <a type="button" class="btn btn-danger" href="{% url 'build:delete_target' bundle.pk target.pk %}">Remove</a>
+                                 <form method="post" action="{% url 'build:delete_target' bundle.pk target.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger">Remove</button>
+                                 </form>
                                  
                                  <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                               </div>
@@ -3816,7 +3831,10 @@ also follows the project's own rule: modals go outside the card structure they b
                               <a type="button" class="btn btn-light text-light" href="{% url 'build:context_search_target_investigation' bundle.pk investigation.pk %}">Add Target</a>
                               
                               
-                              <a type="button" class="btn btn-danger" href="{% url 'build:delete_investigation' bundle.pk investigation.pk %}">Remove</a>
+                              <form method="post" class="d-inline" action="{% url 'build:delete_investigation' bundle.pk investigation.pk %}">
+                                 {% csrf_token %}
+                                 <button type="submit" class="btn btn-danger">Remove</button>
+                              </form>
                               
                               <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                            </div>
@@ -3856,7 +3874,10 @@ also follows the project's own rule: modals go outside the card structure they b
                            <h5 class="card-title">{{ instrument_host }}</h5>
                            <p class="card-text">Investigation(s): {{ instrument_host.investigations.last }}</p>
                            <p class="card-text">{{ instrument_host.lid }}</p>
-                           <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument_host' bundle.pk instrument_host.pk %}?next=bundle">Remove</a>
+                           <form method="post" action="{% url 'build:delete_instrument_host' bundle.pk instrument_host.pk %}?next=bundle">
+                              {% csrf_token %}
+                              <button type="submit" class="btn btn-danger">Remove</button>
+                           </form>
                            
                            <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                         </div>
@@ -3910,7 +3931,10 @@ also follows the project's own rule: modals go outside the card structure they b
                         <div class="card-body">
                            <h5 class="card-title">{{ instrument }}</h5>
                            <p class="card-text">{{ instrument.lid }}</p>
-                           <a type="button" class="btn btn-danger" href="{% url 'build:delete_instrument' bundle.pk instrument.pk %}?next=bundle">Remove</a>
+                           <form method="post" action="{% url 'build:delete_instrument' bundle.pk instrument.pk %}?next=bundle">
+                              {% csrf_token %}
+                              <button type="submit" class="btn btn-danger">Remove</button>
+                           </form>
                            
                            <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                         </div>
@@ -3985,7 +4009,10 @@ also follows the project's own rule: modals go outside the card structure they b
                               {% endfor %}
                            </p>
                            <p class="card-text">{{ target.lid }}</p>
-                           <a type="button" class="btn btn-danger" href="{% url 'build:delete_target' bundle.pk target.pk %}">Remove</a>
+                           <form method="post" action="{% url 'build:delete_target' bundle.pk target.pk %}">
+                              {% csrf_token %}
+                              <button type="submit" class="btn btn-danger">Remove</button>
+                           </form>
                            
                            <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                         </div>
@@ -4066,7 +4093,10 @@ also follows the project's own rule: modals go outside the card structure they b
                               {% endfor %}
                            </p>
                            <p class="card-text">{{ target.lid }}</p>
-                           <a type="button" class="btn btn-danger" href="{% url 'build:delete_target' bundle.pk target.pk %}">Remove</a>
+                           <form method="post" action="{% url 'build:delete_target' bundle.pk target.pk %}">
+                              {% csrf_token %}
+                              <button type="submit" class="btn btn-danger">Remove</button>
+                           </form>
                            
                            <!-- <p class="card-text"><small class="text-muted">Last updated 3 mins ago</small></p> -->
                         </div>
@@ -5558,6 +5588,10 @@ Kept outside every card for the same reason as the dialog above.{% endcomment %}
 {% include 'build/bundle/_netcdf_inspect_modal.html' %}
 <!-- Lets the create page know a bundle was made if the user goes Back -->
 {% include 'build/_just_created.html' %}
+<<<<<<< HEAD
+   {% endblock %}
+=======
 <!-- Changes ELSA made to old labels -->
 {% include 'build/bundle/_label_updates_modal.html' %}
    {% endblock %}
+>>>>>>> 096be9317307a04ff6464d8d8e47bada5ff850af
